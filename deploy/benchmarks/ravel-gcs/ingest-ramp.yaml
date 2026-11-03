@@ -1,0 +1,38 @@
+# Run config: the ingest ramp of all-systems/ingest.yaml, with the same writer
+# and querier settings, for three instances. VictoriaLogs is the calibration
+# reference: its ceiling shows whether this cluster reproduces the published
+# one. The two Ravel instances are identical, each on its own node and bucket,
+# and differ only in the acknowledgement the writer asks for (README.md).
+
+writer:
+  rate: 10000
+  rampStep: 10000
+  rampInterval: 10m
+  rampMax: 180000
+  rampHold: 10m
+  dropOnFull: true
+  buffer: 400000
+  startDelaySeconds: 180
+  batchLines: 2000
+  workers: 32
+  hosts: 125
+  apps: 40
+  seed: 1
+
+querier:
+  interval: 0
+  timeout: 30s
+
+systems:
+  - name: victorialogs
+    type: victorialogs
+    addr: http://victorialogs-victoria-logs-single-server:9428
+  # Ravel's default: a 2xx means the lines are committed to object storage.
+  - name: ravel
+    type: ravel
+    addr: http://ravel:4318
+  # The writer sends x-ravel-ingest-mode: buffered: a 2xx means the lines are
+  # in memory, and Ravel commits them to object storage afterwards.
+  - name: ravel-buffered
+    type: ravel-buffered
+    addr: http://ravel-buffered:4318
