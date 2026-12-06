@@ -50,7 +50,9 @@ q() { # q TIME PROMQL -> the raw JSON result array
 }
 
 sys="system=\"$instance\""
-pods='namespace="logs-bench",container="ravel"'
+# kubelet exports the container series twice, from /metrics/cadvisor and
+# /metrics/resource; summing both doubles every figure.
+pods='namespace="logs-bench",container="ravel",metrics_path="/metrics/cadvisor"'
 
 stored0=$(q "$t0" "logbench_stored_rows{$sys}")
 stored1=$(q "$t1" "logbench_stored_rows{$sys}")
