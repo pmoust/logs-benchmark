@@ -22,7 +22,8 @@ needs. It runs Ravel only.
   commit).
 - Machines: one n2d-standard-32 harness node; the ingest pool
   `ravel-ingest` is one n2d-standard-8 with one local SSD; maintain pools are
-  n2d-standard-32, -16 or -8, each with one local SSD. All AMD Milan, in
+  n2d-standard-32 (two local SSDs: GCE allows 0, 2, 4, 8, 16 or 24 on that
+  shape), -16 or -8. All AMD Milan, in
   us-central1-a.
 - Workload: `config.sh` prints the run config. It keeps the published run's
   writer settings (2,000-line batches, 32 workers, 125 hosts x 40 apps =
@@ -79,6 +80,25 @@ budget. A run that changes one records it in its report.
   ingest and maintain containers.
 - GCS operations by type and bytes: each server's `/metrics` request ledger,
   less the poller's own requests from its reports.
+
+## Preflight: one sealed shard-hour through the compactor
+
+Before B, each arm compacts the same sealed shard-hour of Run A with
+`ravel-cli maintain compact-bucket` on a node of its own
+(`preflight-job.sh`), so the compactor's CPU per input row, its route and
+its peak memory are measured on real data before the sustained runs.
+
+1. Copy one shard-hour into a fresh bucket per arm: `sys/`, the tenant's
+   `l/prov` and `l/admission`, the hour's commit records
+   (`l/c/<shard>/<YYYYMMDDTHH>/`) and the L0 objects they name (same
+   `<writer>.<epoch>.<seq>` prefix under `l/l0/<shard>/`). Copying one
+   shard-hour took about 40 minutes per bucket with `gcloud storage cp -I`.
+2. The copies are written after the hour's late-commit cutoff, so every arm
+   runs `--late-commit-fence off`; it plans from every listed commit record
+   once the bucket seals.
+3. Read CPU and peak memory from the node's cAdvisor series over the Job's
+   life, and the compactor's own split from the report lines a build with
+   Ravel issue #4905 prints.
 
 ## Pass rule for B and C
 
