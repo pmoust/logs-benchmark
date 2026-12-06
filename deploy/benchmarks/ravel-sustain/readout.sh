@@ -15,6 +15,17 @@
 # window divided by its length, not an average of a derivative, which lags a
 # rate change (method note 1 of the published ingest run).
 #
+# NS (default logs-bench) is the run's namespace and PODS (default .*) an
+# extended regex over its Ravel pod names. Every per-pod figure is limited to
+# both, and the readout fails unless the CPU series name exactly the pods
+# EXPECT_PODS lists (a space-separated list of name prefixes) when it is set,
+# so a preflight or drain pod in the same namespace cannot leak into a run's
+# figures.
+#
+# The writer's own target rate (its minimum over the window) and the lines
+# every writer generated are reported too: sent lines short of the target with
+# no drops means the harness, not the engine, fell short.
+#
 # STORED=poller skips the stored-row series: a run with the querier scaled to
 # zero counts durable rows from commit records instead (backlog-series.sh),
 # because the querier's count(*) is served by the engine under test and its
@@ -57,7 +68,10 @@ q() { # q TIME PROMQL -> the raw JSON result array
 sys="system=\"$instance\""
 # kubelet exports the container series twice, from /metrics/cadvisor and
 # /metrics/resource; summing both doubles every figure.
-pods='namespace="logs-bench",container="ravel",metrics_path="/metrics/cadvisor"'
+ns=${NS:-logs-bench}
+podre=${PODS:-.*}
+pods="namespace=\"$ns\",pod=~\"$podre\",container=\"ravel\",metrics_path=\"/metrics/cadvisor\""
+storesel="namespace=\"$ns\",pod=~\"$podre\""
 
 if [ "${STORED:-querier}" = poller ]; then
 	stored0='[{"value":[0,"0"]}]'
@@ -70,14 +84,16 @@ sent=$(q "$t1" "increase(logbench_lines_sent_total{$sys}[${w}s])")
 dropped=$(q "$t1" "increase(logbench_lines_dropped_total{$sys}[${w}s])")
 retries=$(q "$t1" "increase(logbench_send_retries_total{$sys}[${w}s])")
 errors=$(q "$t1" "increase(logbench_send_line_errors_total{$sys}[${w}s])")
+generated=$(q "$t1" "sum(increase(logbench_lines_generated_total{namespace=\"$ns\"}[${w}s]))")
+target=$(q "$t1" "min(min_over_time(logbench_target_rate{namespace=\"$ns\"}[${w}s]))")
 cpu=$(q "$t1" "sum by (pod) (increase(container_cpu_usage_seconds_total{$pods}[${w}s])) / $w")
 mem=$(q "$t1" "max by (pod) (max_over_time(container_memory_working_set_bytes{$pods}[${w}s]))")
-calls=$(q "$t1" "sum by (pod, op) (increase(ravel_store_calls_total[${w}s]))")
-bytes=$(q "$t1" "sum by (pod, op) (increase(ravel_store_bytes_total[${w}s]))")
+calls=$(q "$t1" "sum by (pod, op) (increase(ravel_store_calls_total{$storesel}[${w}s]))")
+bytes=$(q "$t1" "sum by (pod, op) (increase(ravel_store_bytes_total{$storesel}[${w}s]))")
 
-python3 - "$start" "$end" "$w" "$instance" "${STORED:-querier}" <<EOF
+python3 - "$start" "$end" "$w" "$instance" "${STORED:-querier}" "${EXPECT_PODS:-}" <<EOF
 import json, sys
-start, end, w, inst, stored_from = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
+start, end, w, inst, stored_from, expect = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5], sys.argv[6].split()
 def one(name, raw):
     r = json.loads(raw)
     if len(r) != 1:
@@ -93,6 +109,12 @@ def by(raw, *keys):
     return out
 s0 = one("stored rows at start", '''$stored0''')
 s1 = one("stored rows at end", '''$stored1''')
+cpu_pods = sorted(by('''$cpu''', "pod"))
+if expect:
+    unmatched = [p for p in cpu_pods if not any(p.startswith(e) for e in expect)]
+    missing = [e for e in expect if not any(p.startswith(e) for p in cpu_pods)]
+    if unmatched or missing:
+        sys.exit(f"readout: pod set {cpu_pods} does not match EXPECT_PODS {expect}")
 rep = {
     "window": {"start": start, "end": end, "seconds": w},
     "instance": inst,
@@ -103,6 +125,8 @@ rep = {
     "lines_dropped": one("lines dropped", '''$dropped'''),
     "send_retries": one("send retries", '''$retries'''),
     "send_line_errors": one("send line errors", '''$errors'''),
+    "lines_generated": one("lines generated", '''$generated'''),
+    "target_rate_min": one("target rate", '''$target'''),
     "cpu_cores_by_pod": by('''$cpu''', "pod"),
     "peak_working_set_bytes_by_pod": by('''$mem''', "pod"),
     "store_calls_by_pod_op": by('''$calls''', "pod", "op"),

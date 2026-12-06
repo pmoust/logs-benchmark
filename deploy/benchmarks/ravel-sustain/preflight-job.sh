@@ -94,8 +94,9 @@ ${extra}          envFrom:
           volumeMounts:
             - name: scratch
               mountPath: /scratch
+          # Requests most of the node, so no second arm lands beside it.
           resources:
             requests:
-              cpu: 250m
-              memory: 512Mi
+              cpu: "${PREFLIGHT_CPU_REQUEST:-30}"
+              memory: 4Gi
 EOF
