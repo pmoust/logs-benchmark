@@ -152,8 +152,10 @@ ${extra}          envFrom:
             periodSeconds: 10
             failureThreshold: 6
           # No limits, so Ravel gets its whole node, like every other engine.
+          # RAVEL_CPU_REQUEST raises the request when a second Ravel process
+          # shares the node, so the scheduler weights CPU by measured need.
           resources:
             requests:
-              cpu: 250m
+              cpu: "${RAVEL_CPU_REQUEST:-250m}"
               memory: 512Mi
 EOF

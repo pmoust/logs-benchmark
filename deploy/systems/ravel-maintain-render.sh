@@ -133,6 +133,6 @@ ${extra}          envFrom:
           # deployment would.
           resources:
             requests:
-              cpu: 250m
+              cpu: "${RAVEL_CPU_REQUEST:-250m}"
               memory: 512Mi
 EOF
