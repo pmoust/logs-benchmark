@@ -1,0 +1,11 @@
+# Builds the backlog poller image on Cloud Build:
+#   gcloud builds submit deploy/systems/ravel-backlog --region REGION \
+#     --config deploy/systems/ravel-backlog/cloudbuild.yaml \
+#     --substitutions _RAVEL_IMAGE=<ravel image by digest>,_IMAGE=<target>
+steps:
+  - name: gcr.io/cloud-builders/docker
+    env:
+      - DOCKER_BUILDKIT=1
+    args: ["build", "--build-arg", "RAVEL_IMAGE=${_RAVEL_IMAGE}", "-t", "${_IMAGE}", "."]
+images:
+  - "${_IMAGE}"

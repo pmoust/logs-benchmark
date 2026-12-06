@@ -5,9 +5,12 @@
 # account (no keys), the Secret holding Ravel's audit token key, and the
 # harness image (built by Cloud Build, so no local docker is needed).
 #
-# usage: gcp-up.sh PROJECT ZONE CLUSTER POOL [POOL ...]
+# usage: gcp-up.sh PROJECT ZONE CLUSTER POOL[:MACHINE[:SSD]] [...]
 #   POOL names a measured instance; victorialogs gets a node pool only, every
-#   other POOL is a Ravel instance and also gets a bucket.
+#   other POOL is a Ravel instance and also gets a bucket. MACHINE overrides
+#   the pool's machine type (default n2d-standard-8). SSD, when above 0,
+#   attaches that many local NVMe SSDs as the node's ephemeral storage, so an
+#   emptyDir (a maintenance worker's scratch directory) lands on local disk.
 #
 # Re-running skips what already exists. gcp-down.sh removes it all.
 set -euo pipefail
@@ -20,7 +23,11 @@ project=$1
 zone=$2
 cluster=$3
 shift 3
-pools=("$@")
+specs=("$@")
+pools=()
+for spec in "${specs[@]}"; do
+	pools+=("${spec%%:*}")
+done
 region=${zone%-*}
 ns=logs-bench
 sa_name=logsbench-ravel
@@ -44,11 +51,19 @@ if ! "${gc[@]}" container clusters describe "$cluster" --zone "$zone" >/dev/null
 		--add-maintenance-exclusion-scope no_upgrades
 fi
 
-for p in "${pools[@]}"; do
+for spec in "${specs[@]}"; do
+	IFS=: read -r p machine ssd <<<"$spec"
+	machine=${machine:-n2d-standard-8}
+	ssd=${ssd:-0}
+	ssd_flag=()
+	if [ "$ssd" -gt 0 ]; then
+		ssd_flag=(--ephemeral-storage-local-ssd "count=$ssd")
+	fi
 	if ! "${gc[@]}" container node-pools describe "$p" --cluster "$cluster" --zone "$zone" >/dev/null 2>&1; then
-		echo "== node pool $p"
+		echo "== node pool $p ($machine, local SSD $ssd)"
 		"${gc[@]}" container node-pools create "$p" --cluster "$cluster" --zone "$zone" \
-			--num-nodes 1 --machine-type n2d-standard-8 --min-cpu-platform "AMD Milan" \
+			--num-nodes 1 --machine-type "$machine" --min-cpu-platform "AMD Milan" \
+			${ssd_flag[@]+"${ssd_flag[@]}"} \
 			--node-labels "logs-benchmark.victoriametrics.com/system=$p" \
 			--node-taints "logs-benchmark.victoriametrics.com/system=$p:NoSchedule" \
 			--workload-metadata GKE_METADATA
