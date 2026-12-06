@@ -182,6 +182,23 @@ Each run uses a fresh bucket and reinstalls the instances. Between runs:
 
 ## Clean up
 
+Nothing stops the runs or the nodes when a run ends. To stop every run and
+scale every node pool of the cluster to zero:
+
+```bash
+deploy/benchmarks/ravel-sustain/teardown.sh $PROJECT $ZONE $CLUSTER
+```
+
+Read its last line. `verified: N pools at 0 nodes` means it read each pool's
+node count back and found zero. `NOT torn down: ...` means nodes may still be
+billing: exit 69 is a `gcloud` or `kubectl` that could not answer (not logged
+in, or a `gcloud` whose Python does not start; `gcloud --version` shows
+which), and nothing was changed; exit 1 is a resize that failed or a pool
+that still reports nodes. Add `--delete-cluster` to remove the cluster and
+its control-plane charge as well.
+
+To remove the pools and the buckets named after them instead:
+
 ```bash
 deploy/benchmarks/ravel-gcs/gcp-down.sh $PROJECT $ZONE $CLUSTER ravel-ingest ravel-maintain-32
 ```
