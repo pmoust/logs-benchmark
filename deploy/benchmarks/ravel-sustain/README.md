@@ -59,9 +59,15 @@ budget. A run that changes one records it in its report.
 
 ## Counting
 
-- Durable rows: the harness's stored-row count, a SQL `count(*)` over `logs`,
-  sees only committed rows. A buffered 2xx comes before the commit and is not
-  counted.
+- Durable rows: committed rows from the backlog poller, read from the commit
+  records in the bucket (`backlog-series.py`). A buffered 2xx comes before the
+  commit and is not counted. The harness's own stored-row count is not used:
+  the querier runs `count(*)` over `logs` every 15 s through the engine under
+  test, and with no compaction that scan reads every L0 object of the hour.
+  In the first Run A (2026-12-06, 0.37.0) it took the engine's GETs from 259/s
+  to 3,750/s over 90 minutes, raised its CPU from 5.4 to 6.5 cores and made
+  it shed lines from 07:50Z. Every run therefore scales `deploy/querier` to
+  zero after `make deploy-bench` and records that.
 - Backlog: the poller (`ravel-backlog-render.sh`) runs `ravel-cli maintain
   backlog --json` every 60 s on the harness node. Per shard and hour it
   reports committed rows, rows superseded by the winning final compaction
@@ -113,7 +119,15 @@ make install-ravel POOL=ravel-ingest CONTEXT=$CONTEXT CONFIRMED=1 \
 $S/config.sh 130000 2h30m > /tmp/sustain-a.yaml
 make deploy-bench CONTEXT=$CONTEXT CONFIG=/tmp/sustain-a.yaml CONFIRMED=1 \
   HELM_SET="--set image.repository=${HARNESS_IMAGE%:*} --set image.tag=${HARNESS_IMAGE##*:}"
+kubectl --context $CONTEXT -n logs-bench scale deploy/querier --replicas=0
+deploy/systems/ravel-backlog-render.sh $BACKLOG_IMAGE $BUCKET 60 --tenant bench \
+  | kubectl --context $CONTEXT -n logs-bench apply -f -
 ```
+
+Read a window out with `STORED=poller readout.sh $CONTEXT START END` (CPU,
+memory, writer counts, GCS operations) and
+`kubectl logs deploy/ravel-backlog | backlog-series.py START END --hourly`
+(durable and compacted rows, backlog).
 
 Run B, the same ingest instance plus a separate worker. The worker starts
 after two warm-up hours, so sealed hours are waiting when it begins, and the

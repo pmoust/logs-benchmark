@@ -14,6 +14,11 @@
 # a partial result. The stored rate is the stored-row count's change over the
 # window divided by its length, not an average of a derivative, which lags a
 # rate change (method note 1 of the published ingest run).
+#
+# STORED=poller skips the stored-row series: a run with the querier scaled to
+# zero counts durable rows from commit records instead (backlog-series.sh),
+# because the querier's count(*) is served by the engine under test and its
+# cost grows with every uncompacted L0 object of the hour.
 set -euo pipefail
 
 if [ $# -lt 3 ]; then
@@ -54,8 +59,13 @@ sys="system=\"$instance\""
 # /metrics/resource; summing both doubles every figure.
 pods='namespace="logs-bench",container="ravel",metrics_path="/metrics/cadvisor"'
 
-stored0=$(q "$t0" "logbench_stored_rows{$sys}")
-stored1=$(q "$t1" "logbench_stored_rows{$sys}")
+if [ "${STORED:-querier}" = poller ]; then
+	stored0='[{"value":[0,"0"]}]'
+	stored1=$stored0
+else
+	stored0=$(q "$t0" "logbench_stored_rows{$sys}")
+	stored1=$(q "$t1" "logbench_stored_rows{$sys}")
+fi
 sent=$(q "$t1" "increase(logbench_lines_sent_total{$sys}[${w}s])")
 dropped=$(q "$t1" "increase(logbench_lines_dropped_total{$sys}[${w}s])")
 retries=$(q "$t1" "increase(logbench_send_retries_total{$sys}[${w}s])")
@@ -65,9 +75,9 @@ mem=$(q "$t1" "max by (pod) (max_over_time(container_memory_working_set_bytes{$p
 calls=$(q "$t1" "sum by (pod, op) (increase(ravel_store_calls_total[${w}s]))")
 bytes=$(q "$t1" "sum by (pod, op) (increase(ravel_store_bytes_total[${w}s]))")
 
-python3 - "$start" "$end" "$w" "$instance" <<EOF
+python3 - "$start" "$end" "$w" "$instance" "${STORED:-querier}" <<EOF
 import json, sys
-start, end, w, inst = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+start, end, w, inst, stored_from = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
 def one(name, raw):
     r = json.loads(raw)
     if len(r) != 1:
@@ -86,8 +96,9 @@ s1 = one("stored rows at end", '''$stored1''')
 rep = {
     "window": {"start": start, "end": end, "seconds": w},
     "instance": inst,
-    "stored_rows_added": s1 - s0,
-    "stored_rate": (s1 - s0) / w,
+    "stored_from": stored_from,
+    "stored_rows_added": None if stored_from == "poller" else s1 - s0,
+    "stored_rate": None if stored_from == "poller" else (s1 - s0) / w,
     "lines_sent": one("lines sent", '''$sent'''),
     "lines_dropped": one("lines dropped", '''$dropped'''),
     "send_retries": one("send retries", '''$retries'''),
