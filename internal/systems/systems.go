@@ -84,6 +84,8 @@ func NewWriteClient(sysType, addr string) (WriteClient, error) {
 		return &ravel{addr: addr}, nil
 	case "ravel-buffered":
 		return &ravel{addr: addr, ingestMode: "buffered"}, nil
+	case "ravel-strict":
+		return &ravel{addr: addr, ingestMode: "strict"}, nil
 	}
 	return nil, fmt.Errorf("unknown system type %q", sysType)
 }
@@ -156,6 +158,8 @@ func NewQueryClient(sysType, addr string) (QueryClient, error) {
 		return &ravel{addr: addr}, nil
 	case "ravel-buffered":
 		return &ravel{addr: addr, ingestMode: "buffered"}, nil
+	case "ravel-strict":
+		return &ravel{addr: addr, ingestMode: "strict"}, nil
 	}
 	return nil, fmt.Errorf("unknown system type %q", sysType)
 }

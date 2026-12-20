@@ -26,15 +26,23 @@ func TestRavelStoredRows(t *testing.T) {
 }
 
 func TestRavelHeader(t *testing.T) {
-	strict := (&ravel{}).header()
-	if got := strict.Get("Authorization"); got != "Bearer bench" {
+	if got := (&ravel{}).header().Get("Authorization"); got != "Bearer bench" {
 		t.Fatalf("Authorization = %q", got)
 	}
-	if got := strict.Get("x-ravel-ingest-mode"); got != "" {
-		t.Fatalf("strict client sent x-ravel-ingest-mode %q", got)
-	}
-	if got := (&ravel{ingestMode: "buffered"}).header().Get("x-ravel-ingest-mode"); got != "buffered" {
-		t.Fatalf("buffered client sent x-ravel-ingest-mode %q", got)
+	// "ravel" names no mode, so the server's default applies. The other two
+	// types name theirs, whatever the server's default is.
+	for typ, want := range map[string]string{
+		"ravel":          "",
+		"ravel-strict":   "strict",
+		"ravel-buffered": "buffered",
+	} {
+		w, err := NewWriteClient(typ, "http://ravel:4318")
+		if err != nil {
+			t.Fatalf("%s: %v", typ, err)
+		}
+		if got := w.(*ravel).header().Get("x-ravel-ingest-mode"); got != want {
+			t.Errorf("%s sent x-ravel-ingest-mode %q, want %q", typ, got, want)
+		}
 	}
 }
 

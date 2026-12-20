@@ -16,11 +16,14 @@ const ravelToken = "bench"
 
 // ravel ingests OTLP/HTTP protobuf at /v1/logs, the same request body SigNoz
 // and ClickStack get, and queries the `logs` table over POST /api/v1/sql.
-// A 2xx from /v1/logs means the lines are durable in object storage.
+// What a 2xx from /v1/logs means depends on the ingest mode: "strict" answers
+// once the lines are durable in object storage, "buffered" once they are in
+// memory. A request that names neither gets the server's default, which is
+// strict up to v0.38 and buffered after it.
 type ravel struct {
 	addr string // e.g. http://ravel:4318
-	// ingestMode, when set, goes out as x-ravel-ingest-mode on every write
-	// ("buffered" acks once the lines are buffered, before they are durable).
+	// ingestMode, when set, goes out as x-ravel-ingest-mode on every write.
+	// Empty sends no header and takes the server's default.
 	ingestMode string
 }
 
