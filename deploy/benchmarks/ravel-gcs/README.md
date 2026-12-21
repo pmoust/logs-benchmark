@@ -9,11 +9,13 @@ This benchmark runs the ingest ramp of `all-systems` for three instances:
 
 - `victorialogs`, installed exactly as in `all-systems`. Its ceiling shows
   whether this cluster reproduces the published one.
-- `ravel`, with Ravel's default acknowledgement: a 2xx from `/v1/logs` means
-  the lines are committed to the bucket.
-- `ravel-buffered`, the same install, where the writer sends the request
-  header `x-ravel-ingest-mode: buffered`: a 2xx means the lines are in memory,
-  and Ravel commits them to the bucket afterwards.
+- `ravel`, with Ravel's default acknowledgement, which is buffered from
+  v0.39.0: a 2xx from `/v1/logs` means the lines are in memory, and Ravel
+  commits them to the bucket afterwards. A crash can lose lines it already
+  answered, about the last 2 s at the default flush settings.
+- `ravel-strict`, the same install, where the writer sends the request header
+  `x-ravel-ingest-mode: strict`: a 2xx means the lines are committed to the
+  bucket. This is Ravel's setting for no loss in a crash.
 
 For both Ravel instances the stored rows are counted with a SQL `count(*)`
 over `logs`, which sees only committed rows.
@@ -63,12 +65,12 @@ export PROJECT=<project> ZONE=us-central1-a CLUSTER=logs-bench-ravel
 export BENCH=deploy/benchmarks/ravel-gcs
 
 deploy/benchmarks/ravel-gcs/gcp-up.sh $PROJECT $ZONE $CLUSTER \
-  victorialogs ravel ravel-buffered
+  victorialogs ravel ravel-strict
 export CONTEXT=gke_${PROJECT}_${ZONE}_${CLUSTER} HARNESS_IMAGE=<printed by gcp-up.sh>
 
 make install-victorialogs POOL=victorialogs CONTEXT=$CONTEXT BENCH=$BENCH CONFIRMED=1
-make install-ravel POOL=ravel CONTEXT=$CONTEXT CONFIRMED=1 RAVEL_VERSION=<version>
-make install-ravel POOL=ravel-buffered CONTEXT=$CONTEXT CONFIRMED=1 RAVEL_VERSION=<version>
+make install-ravel POOL=ravel CONTEXT=$CONTEXT CONFIRMED=1 RAVEL_VERSION=0.39.0
+make install-ravel POOL=ravel-strict CONTEXT=$CONTEXT CONFIRMED=1 RAVEL_VERSION=0.39.0
 make monitoring-up ravel-scrape-up CONTEXT=$CONTEXT CONFIRMED=1
 make status CONTEXT=$CONTEXT
 
@@ -78,7 +80,8 @@ make deploy-bench CONTEXT=$CONTEXT BENCH=$BENCH RUN=ingest-ramp CONFIRMED=1 \
 
 `gcp-up.sh` builds the harness image on Cloud Build with `cloudbuild.yaml`
 and prints its name. `RAVEL_IMAGE` replaces `RAVEL_VERSION` for an image that
-is not a released tag.
+is not a released tag. Before 0.39.0 the default was strict, so `ravel` on an
+older version measures strict too.
 
 The run config `ingest-ramp.yaml` has the writer settings of
 `all-systems/ingest.yaml`: 10k lines/s, plus 10k every 10 minutes, up to 180k.
@@ -100,5 +103,5 @@ exceptions for Ravel:
 
 ```bash
 deploy/benchmarks/ravel-gcs/gcp-down.sh $PROJECT $ZONE $CLUSTER \
-  victorialogs ravel ravel-buffered
+  victorialogs ravel ravel-strict
 ```

@@ -27,12 +27,13 @@ systems:
   - name: victorialogs
     type: victorialogs
     addr: http://victorialogs-victoria-logs-single-server:9428
-  # Ravel's default: a 2xx means the lines are committed to object storage.
+  # Ravel's default, buffered from v0.39.0: a 2xx means the lines are in
+  # memory, and Ravel commits them to object storage afterwards.
   - name: ravel
     type: ravel
     addr: http://ravel:4318
-  # The writer sends x-ravel-ingest-mode: buffered: a 2xx means the lines are
-  # in memory, and Ravel commits them to object storage afterwards.
-  - name: ravel-buffered
-    type: ravel-buffered
-    addr: http://ravel-buffered:4318
+  # The writer sends x-ravel-ingest-mode: strict: a 2xx means the lines are
+  # committed to object storage.
+  - name: ravel-strict
+    type: ravel-strict
+    addr: http://ravel-strict:4318

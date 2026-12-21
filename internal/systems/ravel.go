@@ -19,7 +19,7 @@ const ravelToken = "bench"
 // What a 2xx from /v1/logs means depends on the ingest mode: "strict" answers
 // once the lines are durable in object storage, "buffered" once they are in
 // memory. A request that names neither gets the server's default, which is
-// strict up to v0.38 and buffered after it.
+// strict up to v0.38 and buffered from v0.39.0.
 type ravel struct {
 	addr string // e.g. http://ravel:4318
 	// ingestMode, when set, goes out as x-ravel-ingest-mode on every write.
